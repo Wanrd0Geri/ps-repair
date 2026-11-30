@@ -8,7 +8,7 @@
 //   font       str      默认=PS 当前默认字体   PostScript 名，如 "PingFangSC-Regular"、"SourceHanSerifSC-Bold"、"MicrosoftYaHei"；
 //                       text 含中日韩文字时必填（否则报 FONT_REQUIRED）
 //   rgb        [r,g,b]  默认=[255,255,255]   各 0-255
-//   justify    str      默认="left"   left|center|right
+//   justify    str      默认="left"   left|center|right（null 等同不传）
 //   tracking   number   默认=0   字距（千分之一 em）
 //   opacity    number   默认=100   0-100
 //   layer_id   int      默认=当前图层   新层插在它上方
@@ -41,7 +41,7 @@ function run(args) {
   if (font !== null) {
     if (typeof font != 'string' || !font) fail('BAD_ARG', 'font 需要 PostScript 名字符串');
     try { app.fonts.getByName(font); } catch (eF) { fail('FONT_NOT_FOUND', '没有 PostScript 名为「' + font + '」的字体'); }
-  } else if (/[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[\ud840-\ud87f][\udc00-\udfff]/.test(txt)) {
+  } else if (/[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[\ud840-\ud8bf][\udc00-\udfff]/.test(txt)) {
     fail('FONT_REQUIRED', 'text 含中日韩文字，需要给 font（中文字体的 PostScript 名）');
   }
   var anchor = (opt(args, 'layer_id', null) !== null) ? findLayer(doc, args.layer_id) : doc.activeLayer;
@@ -49,7 +49,7 @@ function run(args) {
   try {
     doc.activeLayer = anchor;
     layer = doc.artLayers.add();
-    layer.name = fixName('text_layer', opt(args, 'label', ''));  // 先命名：中途失败也能被 discardLayer 认出来删掉
+    layer.name = fixName('text_layer', opt(args, 'label', ''));
     layer.kind = LayerKind.TEXT;
     var t = layer.textItem;
     t.kind = TextType.POINTTEXT;

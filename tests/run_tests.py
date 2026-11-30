@@ -518,7 +518,12 @@ class Suite:
         self.last = self.export()
         return "rename/opacity/blend/visible/move/select/delete + 保护"
 
+    def chans(self):
+        doc = self.ok("inspect", {})["document"]
+        return sorted(c.get("name") if isinstance(c, dict) else c for c in (doc.get("channels") or doc.get("alpha_channels") or []))
+
     def t_patch_copy(self):
+        chans0 = self.chans()
         # 目标区在红方块正下方的地面上，dy=150 把红方块的一块贴过来
         r = self.pixel_case("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 0, "dy": 150,
                                            "layer_id": self.bg, "label": "贴片"}, [520, 460, 560, 500], key="patch")
@@ -545,10 +550,17 @@ class Suite:
         self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": None, "dy": 2,
                                          "layer_id": self.bg, "label": "空位移"}, "BAD_ARG")
         self.ok("select_modify", {"op": "deselect"})
+        # 调用前无选区、越界：仍应无选区
+        self.expect_error("patch_copy", {"selection": {"channel": "测试通道"}, "dx": 700, "dy": 0,
+                                         "layer_id": self.bg, "label": "越界4"}, "SAMPLE_OUT_OF_CANVAS")
+        sel = self.ok("inspect", {})["document"].get("selection")
+        check(not sel, "调用前无选区，越界后应仍无选区，实际 %s" % sel)
+        check(self.chans() == chans0, "用户通道被改动：%s → %s" % (chans0, self.chans()))
         # 贴画布上边的目标、带羽化：不应误报越界
         r2 = self.pixel_case("patch_copy", {"selection": {"rect": [20, 0, 60, 16]}, "dx": -60, "dy": 0, "feather_px": 1,
                                             "layer_id": self.bg, "label": "贴边"}, [20, 0, 60, 16], margin=3)
-        return r + "；" + r2
+        check(self.chans() == chans0, "贴片后通道列表变了：%s → %s" % (chans0, self.chans()))
+        return r + "；" + r2 + "；通道=%s" % chans0
 
     def t_text_layer(self):
         before = self.base()

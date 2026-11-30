@@ -42,7 +42,7 @@ description: 在本机 Photoshop 里修 AI 生成图的瑕疵，全程只加图�
 
 参数名以 `recipes/CATALOG.md` 为准，不自己编。每条配方都显式传 `doc_id` 和 `layer_id`（像素类是源图层，一般是背景层；调整类是新层插在哪层上方）：建过调整层后当前图层就是调整层，像素类配方不传 `layer_id` 会报 `SOURCE_NOT_PIXEL_LAYER`。配方自带保护：`mask_from_selection`、`mask_set`、`layer_ops` 只改「修_」图层（否则报 `PROTECTED_LAYER`），`close_doc` 只关「试做_」文档（否则报 `PROTECTED_DOC`），建层配方遇到同名「修_」层报 `LAYER_EXISTS`；报了先核对目标，不顺手加 `allow_any_layer`、`force`、`allow_duplicate`。错误按返回 JSON 的 `error_code` 判断，不按错误文字。图层类配方整条只占一步历史记录，用户在 PS 里按一次 Ctrl+Z 就撤掉整处修复（generative_fill 除外；warnings 里有 `ONE_UNDO_*` 时这次是多步）。先在副本跑代表性一处，过了验收再上正式文档。调用超时不重跑同一条写操作：先 `--ping`，通了再查图层和历史记录。
 
-**4 验收。** 按 [inspection-and-verification.md](references/inspection-and-verification.md)：同一路径导出前后 → 裁切并排 → 修改区外 PSNR=inf → 沿边界放大 → 暗部提亮检查。不过就回第 2 步；同一方法两次不过就换方法或路线，不靠加羽化、加模糊去盖。
+**4 验收。** 按 [inspection-and-verification.md](references/inspection-and-verification.md)：同一路径导出前后 → 裁切并排 → 修改区外 PSNR=inf → 沿边界放大 → 暗部提亮检查。不过就回第 2 步；同一方法两次不过就换方法或路线，不靠加羽化、加模糊去盖。用户要求的全局调色，按第 6 条的例外单独对照。
 
 **5 交付。** `save_copy_psd` 存 PSD 副本、导出 PNG 到确认的落点；副本文档用 `close_doc` 关掉不保存。中文报告三栏：修了什么（编号、图层名、对比图、区外 PSNR）/ 没修什么 / 为什么及建议路线。
 
