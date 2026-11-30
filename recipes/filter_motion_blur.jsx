@@ -12,8 +12,8 @@
 
 function run(args) {
   var doc = getDoc(args);
-  var a = Number(opt(args, 'angle', 90));
-  var d = Number(opt(args, 'distance', 10));
+  var a = numArg(args, 'angle', 90);
+  var d = numArg(args, 'distance', 10);
   if (!(a >= -360 && a <= 360)) fail('BAD_ARG', 'angle -360 到 360');
   if (!(d >= 1 && d <= 2000)) fail('BAD_ARG', 'distance 1-2000');
   return filterFlow(doc, args, 'filter_motion_blur', d, function (layer) { layer.applyMotionBlur(a, d); });

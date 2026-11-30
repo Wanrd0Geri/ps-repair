@@ -16,6 +16,12 @@ function px(v) { return new UnitValue(Number(v), 'px'); }
 function num(v) { return (v !== null && typeof v == 'object' && typeof v.as == 'function') ? v.as('px') : Number(v); }
 function opt(args, key, dflt) { return (args && args[key] !== undefined && args[key] !== null) ? args[key] : dflt; }
 function fail(code, msg) { throw new Error(code + ': ' + msg); }
+// 取数值参数：缺省用默认值；给了就必须是有限数字（拒绝布尔、字符串、数组）。
+function numArg(args, key, dflt) {
+  var v = opt(args, key, dflt);
+  if (typeof v != 'number' || !isFinite(v)) fail('BAD_ARG', key + ' 需要数字');
+  return v;
+}
 function enumName(v) { var s = String(v); var i = s.lastIndexOf('.'); return (i >= 0 ? s.substr(i + 1) : s).toLowerCase(); }
 function round2(v) { return Math.round(Number(v) * 100) / 100; }
 function inList(v, arr) { for (var i = 0; i < arr.length; i++) if (arr[i] === v) return true; return false; }
@@ -300,13 +306,13 @@ function filterFlow(doc, args, recipe, margin, applyFn) {
     applyFn(work);
     doc.activeLayer = work;
     if (hadSel) { unstashSelection(doc); makeMask('RvlS'); } else { doc.selection.deselect(); makeMask('RvlA'); }
+    var info = finishLayer(doc, work, args);
   } catch (e) {
-    discardLayer(work);  // 失败不留半成品图层
+    discardLayer(work);  // 失败不留半成品图层（含羽化、读回失败）
     throw e;
   } finally {
     if (hadSel) dropStash(doc);
   }
-  var info = finishLayer(doc, work, args);
   info.used_selection = hadSel;
   info.filter_rect = rect;
   return info;

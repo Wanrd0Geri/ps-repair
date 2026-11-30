@@ -11,7 +11,7 @@
 
 function run(args) {
   var doc = getDoc(args);
-  var r = Number(opt(args, 'radius', 2));
+  var r = numArg(args, 'radius', 2);
   if (!(r >= 1 && r <= 500)) fail('BAD_ARG', 'radius 1-500');
   return filterFlow(doc, args, 'filter_median', r * 2, function (layer) { layer.applyMedianNoise(r); });
 }

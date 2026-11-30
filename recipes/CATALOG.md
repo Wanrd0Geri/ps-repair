@@ -31,7 +31,7 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 **非破坏**：
 - 像素类（内容识别、滤镜、ACR）：复制源图层 → 显式选中 RGB 复合通道 → 在副本上做 → 建蒙版只露选区（`expand_px` 外扩）→ 命名 `修_<配方>_<label>`（label 为空时 `修_<配方>`）。滤镜只在“选区外接框 + 余量”内计算，矩形外被蒙版挡住。
 - 调整/填充类：调整层或填充层 + 选区蒙版，插在 `layer_id`（缺省当前图层）上方。
-- 所有建层配方：无选区时建“全显”蒙版；`feather_px` 用蒙版属性羽化（可逆）；结束后**取消选区**，新图层成为当前图层。
+- 所有建层配方（`text_layer` 除外，见其行）：无选区时建“全显”蒙版；`feather_px` 用蒙版属性羽化（可逆）；结束后**取消选区**，新图层成为当前图层。
 - 保护：`mask_from_selection`、`mask_set`、`layer_ops`（select/info 除外）只改名字以“修_”开头的图层，否则报 `PROTECTED_LAYER`（确需时传 `allow_any_layer:true`）；`close_doc` 只关名字以“试做_”开头的文档，否则报 `PROTECTED_DOC`（确需时 `force:true`），永远不保存；导出/另存只写新路径，已存在报 `OUTPUT_EXISTS`。
 - 防重跑叠层：产出「修_<配方>_<label>」的配方（像素组、调整组、`place_image`、`generative_fill`）运行前先查同名图层，已存在报 `LAYER_EXISTS`，在改选区、建图层、调云端之前就拦下（`generative_fill` 的 `dry_run` 也查）。超时后重跑、忘了换 label 都会撞上：先 `inspect` 核对上一次是不是已经生效；另修一处就换 label；确要再叠一层同名的传 `allow_duplicate:true`。
 - 一步撤销：上面这些建层配方（`generative_fill` 除外）和 `mask_from_selection`、`mask_set`、`layer_ops`、`select_modify` 整条包进 `suspendHistory`，在 PS 历史记录里只占一步，名字是 `修_<配方>_<label>`（建层配方就是产出图层名；`mask_set`、`layer_ops` 这类是配方名加它收到的 label），用户按一次 Ctrl+Z 撤掉整处修复。建/关文档、导出、`inspect`、`ping`、`--jsx` 和 `generative_fill`（云端长操作放进去没实测）不包。`suspendHistory` 不可用时照常跑，历史记录会是多步，warnings 里有 `ONE_UNDO_SKIPPED` 或 `ONE_UNDO_ERROR`：看到就别跟用户说"按一次撤销"。
@@ -75,7 +75,7 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 | filter_motion_blur | 动感模糊（倒影拉虚、运动拖影） | `angle`=90（-360~360，90=竖直）；`distance`=10（1-2000）；〔像素组〕 | `修_filter_motion_blur_<label>` | 已验证（2026-11-30，区内变、区外不变） | — |
 | filter_median | 中间值（去零星亮点、坏点，保边） | `radius`=2（1-500）；〔像素组〕 | `修_filter_median_<label>` | 已验证（2026-11-30，区内变、区外不变） | 半径大会吃掉细线条 |
 | patch_copy | 邻近贴片：复制源图层平移 dx/dy，蒙版只露目标区 | `selection`*（目标区）；`dx`*、`dy`*（右/下为正；目标区 (x,y) 显示源图 (x−dx,y−dy)）；`layer_id`（源图层）；`source`="layer"；`expand_px`=0；`feather_px`=0；`label`=""；`allow_duplicate`=false | `修_patch_copy_<label>`；返回 `target_rect`、`sample_rect` | 已验证（2026-11-30，区内变、区外不变；取样越界报 `SAMPLE_OUT_OF_CANVAS`） | 只平移，不旋转、翻转、缩放 |
-| text_layer | 文字层（重做招牌、标识） | `text`*；`x`*、`y`*（首行基线起点）；`size`=48（像素）；`font`（PostScript 名，中文必须给中文字体）；`rgb`=[255,255,255]；`justify`="left"；`tracking`=0；`opacity`=100；`layer_id`（插在其上方）；`label`="" | `修_text_layer_<label>`（可继续改字） | 已验证（2026-11-30，英文默认字体；字体不存在报 `FONT_NOT_FOUND`）；中文字体未测 | 只做平面横排；透视、弧形手动变形或回局部重绘 |
+| text_layer | 文字层（重做招牌、标识） | `text`*；`x`*、`y`*（首行基线起点）；`size`=48（像素）；`font`（PostScript 名；text 含中日韩文字时必填，否则 `FONT_REQUIRED`）；`rgb`=[255,255,255]；`justify`="left"；`tracking`=0；`opacity`=100；`layer_id`（插在其上方）；`label`=""；`allow_duplicate`=false | `修_text_layer_<label>`（可继续改字）；**例外：不建蒙版、不看选区**，要限范围事后 `mask_from_selection` | 已验证（2026-11-30，英文默认字体；字体不存在报 `FONT_NOT_FOUND`）；中文字体未测 | 只做平面横排；透视、弧形手动变形或回局部重绘 |
 | mask_from_selection | 给“修_”图层按选区建/重建蒙版 | `layer_id`；`selection`="current"；`mode`="reveal"（hide）；`expand_px`=0；`feather_px`=0；`replace`=false；`allow_any_layer`=false | 该图层新蒙版 | 已验证（含 MASK_EXISTS、PROTECTED_LAYER） | 背景层不能加蒙版 |
 | mask_set | 改蒙版属性 | `layer_id`；`feather_px`；`density`（0-100）；`enabled`；`invert`；`allow_any_layer`=false | 返回读回的蒙版状态（density 为 %） | 已验证（可逆，读回一致） | 图层须已有蒙版；invert 改蒙版像素 |
 | layer_ops | 图层小操作 | `op`（rename/opacity/blend/visible/move/clip/delete/select/info；clip 的 `value` 为 true/false，剪贴到下面一层）；`layer_id`；`name`（自动补“修_”）；`value`；`mode`；`to`（top/bottom/above/below）+`ref_layer_id`；或 `ops` 列表；`allow_any_layer`=false | 改后图层信息 | 已验证（全部 op 与保护；clip 2026-11-30 验证） | 不透明度按 0-255 存，30 读回 30.2 |

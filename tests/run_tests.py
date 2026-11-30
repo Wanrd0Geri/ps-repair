@@ -527,7 +527,21 @@ class Suite:
         self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 700, "dy": 0,
                                          "layer_id": self.bg, "label": "越界"}, "SAMPLE_OUT_OF_CANVAS")
         self.expect_error("patch_copy", {"dx": 10, "dy": 0, "layer_id": self.bg, "label": "无选区"}, "BAD_ARG")
-        return r
+        self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 0, "dy": 150, "feather_px": -2,
+                                         "layer_id": self.bg, "label": "负羽化"}, "BAD_ARG")
+        self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": True, "dy": 150,
+                                         "layer_id": self.bg, "label": "布尔"}, "BAD_ARG")
+        # 越界被拦时，用户原有选区不动
+        self.ok("select_rect", {"rect": [100, 100, 150, 150]})
+        self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 700, "dy": 0,
+                                         "layer_id": self.bg, "label": "越界2"}, "SAMPLE_OUT_OF_CANVAS")
+        sel = self.ok("inspect", {})["document"].get("selection")
+        check(sel and near(sel, [100, 100, 150, 150], 0), "越界被拦后原选区应保持，实际 %s" % sel)
+        self.ok("select_modify", {"op": "deselect"})
+        # 贴画布上边的目标、带羽化：不应误报越界
+        r2 = self.pixel_case("patch_copy", {"selection": {"rect": [20, 0, 60, 16]}, "dx": -60, "dy": 0, "feather_px": 1,
+                                            "layer_id": self.bg, "label": "贴边"}, [20, 0, 60, 16], margin=3)
+        return r + "；" + r2
 
     def t_text_layer(self):
         before = self.base()
@@ -542,6 +556,16 @@ class Suite:
         self.ids["text"] = d["id"]
         self.expect_error("text_layer", {"text": "x", "x": 10, "y": 10, "font": "NoSuchFont-Regular-xyz", "label": "坏字体"},
                           "FONT_NOT_FOUND")
+        self.expect_error("text_layer", {"text": "招牌", "x": 10, "y": 10, "label": "缺字体"}, "FONT_REQUIRED")
+        b2 = self.export()
+        z = self.ok("text_layer", {"text": "测试招牌", "x": 420, "y": 590, "size": 24, "font": "PingFangSC-Regular",
+                                   "rgb": [0, 0, 0], "label": "中文"})
+        check(z.get("font") == "PingFangSC-Regular", "中文字体读回 %s" % z.get("font"))
+        a2 = self.export()
+        db2 = compare.diffbox(b2, a2)
+        check(db2["changed"] and db2["bbox"][0] >= 410 and db2["bbox"][1] >= 560, "中文文字层位置不符：%s" % db2["bbox"])
+        self.ok("layer_ops", {"op": "delete", "layer_id": z["id"]})
+        after = self.export()
         self.last = after
         return "layer=%s bbox=%s" % (d["id"], db["bbox"])
 
