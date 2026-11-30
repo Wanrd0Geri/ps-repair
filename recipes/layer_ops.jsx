@@ -1,11 +1,11 @@
 // 配方：layer_ops
-// 用途：图层小操作：rename / opacity / blend / visible / move / delete / select / info。
+// 用途：图层小操作：rename / opacity / blend / visible / move / clip / delete / select / info。
 // 参数（单步写在顶层，多步用 ops 列表，每步字段相同）：
 //   doc_id            int     默认=当前文档
-//   op                str     rename|opacity|blend|visible|move|delete|select|info
+//   op                str     rename|opacity|blend|visible|move|clip|delete|select|info
 //   layer_id          int     默认=当前图层
 //   name              str     rename 用；没带“修_”前缀会自动补上（保持受保护可识别）
-//   value             number/bool   opacity 用 0-100；visible 用 true/false
+//   value             number/bool   opacity 用 0-100；visible、clip 用 true/false（clip:true=剪贴到下面一层，只影响下层不透明的地方）
 //   mode              str     blend 用：normal/multiply/screen/overlay/soft_light/color/luminosity 等
 //   to                str     move 用：top|bottom|above|below（above/below 需要 ref_layer_id）
 //   ref_layer_id      int     move 的参照图层
@@ -51,6 +51,10 @@ function doOp(doc, o, args) {
     layer.visible = o.value;
   } else if (op == 'move') {
     moveLayer(doc, layer, o);
+  } else if (op == 'clip') {
+    if (typeof o.value != 'boolean') fail('BAD_ARG', 'clip value 需要 true/false');
+    if (layer.typename != 'ArtLayer') fail('BAD_ARG', 'clip 只用于普通图层、调整层、文字层，不用于组');
+    layer.grouped = o.value;
   } else if (op == 'delete') {
     var gone = { id: layer.id, name: layer.name, deleted: true };
     layer.remove();

@@ -15,7 +15,7 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 
 - stdout 只有一个 JSON：`{"ok":bool,"recipe":str,"data":{...},"error":str|null,"error_code":str|null,"error_number":int|null,"elapsed_ms":int,"history":[最近3条历史记录名],"warnings":[...]}`。退出码：0 成功；1 配方失败；2 用法/环境错误（未知配方、坏 JSON、PS 没开）。
 - 错误文本形如 `错误: CODE: 说明 @line N (文件:行)`（“错误:”是 PS 本地化前缀）。**按 `error_code` 判断**（就是这个 CODE；`COM_ERROR: COM_MISMATCH: …` 这类外壳取里面的 `COM_MISMATCH`），不按文字。`error_number` 是 PS 原生错误号（本工具 `fail()` 的报错不带），界面语言变了它也不变。失败时 error 末尾附拼好的脚本路径，便于排查。
-- warnings 里每条以代码开头：`MCP_LOCK` / `MCP_LOCK_STALE`（Higgsfield MCP 锁）、`SCRATCH_DISK_LOW`（系统盘剩余不到 20 GB）、`ES3`（脚本里有 ExtendScript 不支持的写法，真跑时只警告）、`ONE_UNDO_SKIPPED` / `ONE_UNDO_ERROR`（这次没能合成一步历史记录）。
+- warnings 里每条以代码开头：`MCP_LOCK` / `MCP_LOCK_STALE`（旧 Higgsfield MCP 的锁，已不再安装，留着防残留）、`SCRATCH_DISK_LOW`（系统盘剩余不到 20 GB）、`ES3`（脚本里有 ExtendScript 不支持的写法，真跑时只警告）、`ONE_UNDO_SKIPPED` / `ONE_UNDO_ERROR`（这次没能合成一步历史记录）。
 - 超时：AppleEvent（Windows 上是 COM 调用）默认等 120 s（`--ae-timeout`），超时报 -1712 时脚本仍在 PS 里跑，runner 转为轮询结果文件直到 `--timeout`（默认 900 s）。仍拿不到结果时返回 `TIMEOUT`，**结果未知，不要盲目重试有副作用的配方**：先 `--ping`，通了再 `inspect`。系统盘剩余不到 20 GB 时，TIMEOUT 的说明里会附暂存盘满的处理办法。
 - 暂存盘：PS 默认把暂存盘放在系统盘，满了会弹窗卡住，脚本只表现为超时（PS 错误号 -25010）。psrun 每次运行前看系统盘剩余，不到 20 GB 发 `SCRATCH_DISK_LOW`；报错号 -25010 或错误文字提到暂存盘时，`error_code` 改成 `SCRATCH_DISK_FULL` 并附 Adobe 的处理办法。依据：Adobe 官方页面（系统盘至少留 20 GB，排障时腾出 100 GB）；-25010 的对应关系来自 alisaitteke/photoshop-mcp，本机没遇到过。用户把暂存盘改到别的盘时，这项检查看不出来。
 - Windows 连接：不按注册表 `Photoshop.Application` 新建对象（它指向最后安装的版本，常是 Beta，会把 Beta 拉起来，K8），只在运行对象表里找正在运行、安装目录对得上的目标 PS。PS 没开时先直接启动目标 exe，再等它登记（`--ping` 不启动，直接报 `PS_NOT_RUNNING`）。默认只选正式版，哪怕只有 Beta 在跑；用 Beta 要显式 `--app "Adobe Photoshop (Beta)"`。PS 忙（COM 报 CALL_REJECTED / RETRYLATER）时在等待时限内自动重试。
@@ -48,7 +48,7 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 |---|---|---|---|---|---|
 | ping | 只读探活：PS 能不能马上响应 | 无（用 `--ping` 调） | 无；返回 `version`、`documents`、`active`（当前文档 id/名/尺寸/模式/位深），psrun 另附 `disk`（系统盘剩余） | 已验证（2026-10-10 Windows，27.11.0，1.2 s） | 超时 = PS 没响应（弹窗、模态对话框、别的脚本、暂存盘满），先看 PS 窗口 |
 | inspect | 只读：打开的文档、图层树（id/名/类型/蒙版/边界）、Alpha 通道、选区、最近 8 条历史 | `doc_id`；`max_layers`=300 | 无（指定非当前文档时看完切回） | 已验证 | 无副作用 |
-| export_png | 导出当前合成为 PNG，验收/预览用 | `doc_id`；`path`*（.png，新路径，缺目录自动建） | PNG 文件 | 已验证；**与 MCP `document.export_png` 逐位一致**（见下） | 不嵌 ICC；PS 不压缩 PNG（3488×1480 约 15 MB）；打开后第一次导出可能近一分钟（实测 49 s，之后 2–4 s） |
+| export_png | 导出当前合成为 PNG，验收/预览用 | `doc_id`；`path`*（.png，新路径，缺目录自动建） | PNG 文件 | 已验证；导出逐位一致（见下） | 不嵌 ICC；PS 不压缩 PNG（3488×1480 约 15 MB）；打开后第一次导出可能近一分钟（实测 49 s，之后 2–4 s） |
 | duplicate_doc | 复制文档做试做 | `doc_id`；`name`="试做_<原名>"（缺前缀自动补）；`merge`=false | 新文档（成为当前），返回 id | 已验证 | `merge:true` 会把所有可见图层烧进像素 |
 | save_copy_psd | 另存带图层的 PSD 副本 | `doc_id`；`path`*（.psd，新路径） | PSD 文件（图层/蒙版/通道/ICC） | 已验证 | 文档不改指向；>30000 px 或 2 GB 需 PSB（未处理） |
 | close_doc | 关闭试做文档，不保存 | `doc_id`*；`force`=false | 无 | 已验证（含不给 doc_id、非试做文档的拒绝） | 丢弃未保存修改 |
@@ -72,9 +72,13 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 | filter_gaussian_blur | 高斯模糊 | `radius`=2；〔像素组〕 | `修_filter_gaussian_blur_<label>` | 已验证 | — |
 | filter_add_noise | 添加杂色（补颗粒） | `amount`=2；`distribution`="gaussian"；`monochromatic`=true；〔像素组〕 | `修_filter_add_noise_<label>` | 已验证 | 每次随机 |
 | filter_high_pass | 高反差保留锐化 | `radius`=2；`blend`="overlay"；`opacity`=100；`desaturate`=true；〔像素组〕 | `修_filter_high_pass_<label>`（混合模式已设） | 已验证 | 会放大 AI 伪纹理 |
+| filter_motion_blur | 动感模糊（倒影拉虚、运动拖影） | `angle`=90（-360~360，90=竖直）；`distance`=10（1-2000）；〔像素组〕 | `修_filter_motion_blur_<label>` | 已验证（2026-11-30，区内变、区外不变） | — |
+| filter_median | 中间值（去零星亮点、坏点，保边） | `radius`=2（1-500）；〔像素组〕 | `修_filter_median_<label>` | 已验证（2026-11-30，区内变、区外不变） | 半径大会吃掉细线条 |
+| patch_copy | 邻近贴片：复制源图层平移 dx/dy，蒙版只露目标区 | `selection`*（目标区）；`dx`*、`dy`*（右/下为正；目标区 (x,y) 显示源图 (x−dx,y−dy)）；`layer_id`（源图层）；`source`="layer"；`expand_px`=0；`feather_px`=0；`label`=""；`allow_duplicate`=false | `修_patch_copy_<label>`；返回 `target_rect`、`sample_rect` | 已验证（2026-11-30，区内变、区外不变；取样越界报 `SAMPLE_OUT_OF_CANVAS`） | 只平移，不旋转、翻转、缩放 |
+| text_layer | 文字层（重做招牌、标识） | `text`*；`x`*、`y`*（首行基线起点）；`size`=48（像素）；`font`（PostScript 名，中文必须给中文字体）；`rgb`=[255,255,255]；`justify`="left"；`tracking`=0；`opacity`=100；`layer_id`（插在其上方）；`label`="" | `修_text_layer_<label>`（可继续改字） | 已验证（2026-11-30，英文默认字体；字体不存在报 `FONT_NOT_FOUND`）；中文字体未测 | 只做平面横排；透视、弧形手动变形或回局部重绘 |
 | mask_from_selection | 给“修_”图层按选区建/重建蒙版 | `layer_id`；`selection`="current"；`mode`="reveal"（hide）；`expand_px`=0；`feather_px`=0；`replace`=false；`allow_any_layer`=false | 该图层新蒙版 | 已验证（含 MASK_EXISTS、PROTECTED_LAYER） | 背景层不能加蒙版 |
 | mask_set | 改蒙版属性 | `layer_id`；`feather_px`；`density`（0-100）；`enabled`；`invert`；`allow_any_layer`=false | 返回读回的蒙版状态（density 为 %） | 已验证（可逆，读回一致） | 图层须已有蒙版；invert 改蒙版像素 |
-| layer_ops | 图层小操作 | `op`（rename/opacity/blend/visible/move/delete/select/info）；`layer_id`；`name`（自动补“修_”）；`value`；`mode`；`to`（top/bottom/above/below）+`ref_layer_id`；或 `ops` 列表；`allow_any_layer`=false | 改后图层信息 | 已验证（全部 op 与保护） | 不透明度按 0-255 存，30 读回 30.2 |
+| layer_ops | 图层小操作 | `op`（rename/opacity/blend/visible/move/clip/delete/select/info；clip 的 `value` 为 true/false，剪贴到下面一层）；`layer_id`；`name`（自动补“修_”）；`value`；`mode`；`to`（top/bottom/above/below）+`ref_layer_id`；或 `ops` 列表；`allow_any_layer`=false | 改后图层信息 | 已验证（全部 op 与保护；clip 2026-11-30 验证） | 不透明度按 0-255 存，30 读回 30.2 |
 | place_image | 置入外部图片为嵌入智能对象并对位 | `path`*；`x`*、`y`*（左上角文档像素）；`width`、`height`（只给一个按比例；都不给=原图 1:1）；`layer_id`；`selection`=不用（全显蒙版）；`expand_px`=0；`feather_px`=0；`linked`=false；`label`="" | `修_place_image_<label>`；返回 `bounds`、`corners`、`native_size` | 已验证（1:1、缩放、选区蒙版、大图复原）；linked 未验证 | PS 会先把大图缩进画布，本配方按原始尺寸还原 |
 
 ## tier2（尽力）
@@ -116,4 +120,4 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 | psnr_outside | 修改区（可多个 `--rect`）之外的 PSNR，期望 inf | `compare.py psnr_outside before.png after.png --rect 3060,796,3140,926` |
 | diffbox | 变化像素外接框（无变化为 null） | `compare.py diffbox before.png after.png` |
 
-前后两张图要用同一条导出路径（`export_png` 或 MCP `document.export_png`）。
+前后两张图都用 `export_png` 导出。

@@ -237,6 +237,14 @@ class Suite:
         c("filter_high_pass", 1, lambda: self.pixel_case("filter_high_pass", {
             "radius": 3, "selection": {"rect": [490, 290, 650, 450]}, "layer_id": self.bg},
             [490, 290, 650, 450], key="hp"))
+        c("filter_motion_blur", 1, lambda: self.pixel_case("filter_motion_blur", {
+            "angle": 90, "distance": 12, "selection": {"rect": [660, 450, 780, 590]}, "layer_id": self.bg},
+            [660, 450, 780, 590]))
+        c("filter_median", 1, lambda: self.pixel_case("filter_median", {
+            "radius": 3, "selection": {"rect": [460, 140, 560, 240]}, "layer_id": self.bg}, [460, 140, 560, 240]))
+        c("patch_copy", 1, self.t_patch_copy)
+        c("text_layer", 1, self.t_text_layer)
+        c("layer_ops(clip)", 1, self.t_clip)
         c("mask_from_selection", 1, self.t_mask_from_selection)
         c("mask_set", 1, self.t_mask_set)
         c("layer_ops", 1, self.t_layer_ops)
@@ -509,6 +517,48 @@ class Suite:
         check(self.ids["hp"] not in ids, "删除后图层仍在")
         self.last = self.export()
         return "rename/opacity/blend/visible/move/select/delete + 保护"
+
+    def t_patch_copy(self):
+        # 目标区在红方块正下方的地面上，dy=150 把红方块的一块贴过来
+        r = self.pixel_case("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 0, "dy": 150,
+                                           "layer_id": self.bg, "label": "贴片"}, [520, 460, 560, 500], key="patch")
+        d = self.ok("layer_ops", {"op": "info", "layer_id": self.ids["patch"]})["results"][0]
+        check(d.get("has_mask") is True, "贴片层应带蒙版")
+        self.expect_error("patch_copy", {"selection": {"rect": [520, 460, 560, 500]}, "dx": 700, "dy": 0,
+                                         "layer_id": self.bg, "label": "越界"}, "SAMPLE_OUT_OF_CANVAS")
+        self.expect_error("patch_copy", {"dx": 10, "dy": 0, "layer_id": self.bg, "label": "无选区"}, "BAD_ARG")
+        return r
+
+    def t_text_layer(self):
+        before = self.base()
+        d = self.ok("text_layer", {"text": "TEST 123", "x": 40, "y": 580, "size": 30, "rgb": [10, 10, 10],
+                                   "layer_id": self.ids["patch"], "label": "招牌"})
+        check(d.get("name") == "修_text_layer_招牌" and d.get("kind") == "text", "文字层名或类型不符：%s %s" % (d.get("name"), d.get("kind")))
+        after = self.export()
+        db = compare.diffbox(before, after)
+        check(db["changed"], "文字层没有画出东西")
+        out = compare.psnr_outside(before, after, [[20, 530, 330, 600]])
+        check(out["identical_outside"], "文字区外有变化：bbox=%s" % db["bbox"])
+        self.ids["text"] = d["id"]
+        self.expect_error("text_layer", {"text": "x", "x": 10, "y": 10, "font": "NoSuchFont-Regular-xyz", "label": "坏字体"},
+                          "FONT_NOT_FOUND")
+        self.last = after
+        return "layer=%s bbox=%s" % (d["id"], db["bbox"])
+
+    def t_clip(self):
+        # 文字层在贴片层正上方；贴片层的蒙版只露 [520,460,560,500]，剪贴后文字应整块消失，取消剪贴后回来
+        with_text = self.base()
+        d = self.ok("layer_ops", {"op": "clip", "layer_id": self.ids["text"], "value": True})["results"][0]
+        check(d.get("clipped") is True, "clip 读回不符：%s" % d.get("clipped"))
+        clipped = self.export()
+        db = compare.diffbox(with_text, clipped)
+        check(db["changed"] and db["bbox"][1] >= 520, "剪贴后文字应消失：%s" % db["bbox"])
+        d = self.ok("layer_ops", {"op": "clip", "layer_id": self.ids["text"], "value": False})["results"][0]
+        check(d.get("clipped") is False, "取消剪贴读回不符")
+        back = self.export()
+        check(not compare.diffbox(with_text, back)["changed"], "取消剪贴后应与剪贴前逐位相同")
+        self.expect_error("layer_ops", {"op": "clip", "layer_id": self.ids["text"], "value": 1}, "BAD_ARG")
+        self.last = back
 
     def t_place(self):
         patch = os.path.join(self.tmp, "patch120x80.png")

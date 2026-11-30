@@ -121,7 +121,10 @@ function layerInfo(l) {
   var o = { id: l.id, name: l.name, typename: l.typename, visible: l.visible,
             opacity: round2(l.opacity), blend: enumName(l.blendMode),
             bounds: [num(b[0]), num(b[1]), num(b[2]), num(b[3])] };
-  if (l.typename == 'ArtLayer') { o.kind = enumName(l.kind); o.is_background = l.isBackgroundLayer; }
+  if (l.typename == 'ArtLayer') {
+    o.kind = enumName(l.kind); o.is_background = l.isBackgroundLayer;
+    if (!l.isBackgroundLayer) { try { o.clipped = l.grouped; } catch (eG) {} }
+  }
   try { var m = maskState(l.id); o.has_mask = m.has_mask; if (m.has_mask) o.mask = m; } catch (e) { o.has_mask = false; }
   return o;
 }
@@ -389,7 +392,8 @@ function __writeResult(s) {
 var MAKES_FIX_LAYER = ['content_aware_fill', 'fill_layer_solid', 'fill_layer_gradient', 'adj_curves', 'adj_levels',
   'adj_color_balance', 'adj_hue_sat', 'adj_brightness_contrast', 'adj_selective_color', 'adj_photo_filter',
   'filter_smart_blur', 'filter_surface_blur', 'filter_gaussian_blur', 'filter_add_noise', 'filter_high_pass',
-  'filter_lens_blur', 'camera_raw', 'place_image', 'generative_fill'];
+  'filter_lens_blur', 'filter_motion_blur', 'filter_median', 'patch_copy', 'text_layer', 'camera_raw', 'place_image',
+  'generative_fill'];
 // 整条配方合成一步历史记录（用户在 PS 里按一次 Ctrl+Z 撤掉整处修复）：上面这些加下面这几个。
 // 不包：建/关文档、导出、只读、--jsx，以及 generative_fill（云端长操作放进 suspendHistory 没实测过）。
 var ONE_UNDO_EXTRA = ['mask_from_selection', 'mask_set', 'layer_ops', 'select_modify'];
