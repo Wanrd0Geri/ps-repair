@@ -15,7 +15,7 @@
 //   label / allow_duplicate   同〔像素组〕
 // 产出：文字图层「修_text_layer_<label>」（可在 PS 里继续改字）；返回 bounds。
 //   例外：不建蒙版、不看选区（是否有选区都不影响）；要限制显示范围，事后用 mask_from_selection 补蒙版。
-// 验证：2026-11-30 PS 27.10.0 已验证（tests/run_tests.py：英文默认字体、中文 PingFangSC）
+// 验证：2026-11-30 PS 27.10.0 已验证（tests/run_tests.py：英文默认字体；中文 PingFangSC 的字体读回、位置出像素；字形未逐字目视）
 // 费用/限制：本地、不扣积分；只做平面横排文字。透视、弧形、做旧要在 PS 里手动变形或回局部重绘。
 //   字体名不存在报 FONT_NOT_FOUND（用 PostScript 名，不是显示名）。
 
@@ -25,12 +25,11 @@ function run(args) {
   var doc = getDoc(args);
   var txt = opt(args, 'text', null);
   if (typeof txt != 'string' || !txt) fail('BAD_ARG', '需要非空字符串 text');
-  if (args.x === undefined || args.y === undefined) fail('BAD_ARG', '需要 x、y（像素）');
-  var x = numArg(args, 'x', 0), y = numArg(args, 'y', 0);
+  var x = reqNum(args, 'x'), y = reqNum(args, 'y');
   var size = numArg(args, 'size', 48);
   if (!(size > 0 && size <= 5000)) fail('BAD_ARG', 'size 0-5000');
   var jk = opt(args, 'justify', 'left');
-  if (!JUSTIFY.hasOwnProperty(jk)) fail('BAD_ARG', 'justify 只能是 left/center/right');
+  if (typeof jk != 'string' || !JUSTIFY.hasOwnProperty(jk)) fail('BAD_ARG', 'justify 只能是 left/center/right');
   var tracking = numArg(args, 'tracking', 0);
   var opacity = numArg(args, 'opacity', 100);
   if (!(opacity >= 0 && opacity <= 100)) fail('BAD_ARG', 'opacity 0-100');
@@ -42,7 +41,7 @@ function run(args) {
   if (font !== null) {
     if (typeof font != 'string' || !font) fail('BAD_ARG', 'font 需要 PostScript 名字符串');
     try { app.fonts.getByName(font); } catch (eF) { fail('FONT_NOT_FOUND', '没有 PostScript 名为「' + font + '」的字体'); }
-  } else if (/[　-鿿가-힯＀-￯]/.test(txt)) {
+  } else if (/[\u3000-\u9fff\uac00-\ud7af\uf900-\ufaff\uff00-\uffef]|[\ud840-\ud87f][\udc00-\udfff]/.test(txt)) {
     fail('FONT_REQUIRED', 'text 含中日韩文字，需要给 font（中文字体的 PostScript 名）');
   }
   var anchor = (opt(args, 'layer_id', null) !== null) ? findLayer(doc, args.layer_id) : doc.activeLayer;
@@ -68,7 +67,7 @@ function run(args) {
     info = layerInfo(layer);
     info.font = t.font;
   } catch (e) {
-    discardLayer(layer);
+    if (layer) { try { layer.remove(); } catch (e2) {} }  // 本次 add 出的层，不论叫什么名字都删
     throw e;
   }
   return info;

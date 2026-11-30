@@ -17,7 +17,14 @@ function num(v) { return (v !== null && typeof v == 'object' && typeof v.as == '
 function opt(args, key, dflt) { return (args && args[key] !== undefined && args[key] !== null) ? args[key] : dflt; }
 function fail(code, msg) { throw new Error(code + ': ' + msg); }
 // 取数值参数：缺省用默认值；给了就必须是有限数字（拒绝布尔、字符串、数组）。
+// 必填数值：必须显式给出有限数字（不接受缺省、null、布尔、字符串）。
+function reqNum(args, key) {
+  var v = args ? args[key] : undefined;
+  if (typeof v != 'number' || !isFinite(v)) fail('BAD_ARG', '需要数字 ' + key);
+  return v;
+}
 function numArg(args, key, dflt) {
+  if (args && args[key] === null) fail('BAD_ARG', key + ' 不能是 null（不传就用默认值）');
   var v = opt(args, key, dflt);
   if (typeof v != 'number' || !isFinite(v)) fail('BAD_ARG', key + ' 需要数字');
   return v;
@@ -207,17 +214,22 @@ function stampVisible(doc) {
 }
 // 复制源图层（args.source="merged" 时改为盖印可见），命名为 修_<配方>_<标签>，设为当前图层。
 function makeWorkLayer(doc, args, recipe) {
-  var work;
-  if (opt(args, 'source', 'layer') == 'merged') {
-    work = stampVisible(doc);
-  } else {
-    var src = sourceLayer(doc, args);
-    if (src.typename != 'ArtLayer' || src.kind != LayerKind.NORMAL)
-      fail('SOURCE_NOT_PIXEL_LAYER', '源图层「' + src.name + '」不是普通像素图层；可改传 source:"merged"');
-    work = src.duplicate();
-    doc.activeLayer = work;
+  var work = null;
+  try {
+    if (opt(args, 'source', 'layer') == 'merged') {
+      work = stampVisible(doc);
+    } else {
+      var src = sourceLayer(doc, args);
+      if (src.typename != 'ArtLayer' || src.kind != LayerKind.NORMAL)
+        fail('SOURCE_NOT_PIXEL_LAYER', '源图层「' + src.name + '」不是普通像素图层；可改传 source:"merged"');
+      work = src.duplicate();
+      doc.activeLayer = work;
+    }
+    work.name = fixName(recipe, opt(args, 'label', ''));
+  } catch (e) {
+    if (work) { try { work.remove(); } catch (e2) {} }  // 本次复制/盖印出的副本，激活或命名失败也删掉
+    throw e;
   }
-  work.name = fixName(recipe, opt(args, 'label', ''));
   return work;
 }
 // 给当前图层建蒙版。how: RvlS 显示选区 / RvlA 全显 / HdSl 隐藏选区 / HdAl 全隐
