@@ -14,6 +14,7 @@
 坐标一律是原图像素，左上角原点，right/bottom 不含。
 """
 import argparse
+from contextlib import ExitStack
 import json
 import math
 import os
@@ -44,11 +45,31 @@ FFPROBE = find_tool("ffprobe")
 
 
 def run_ff(args, check=True):
-    p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-y"] + args, capture_output=True, text=True,
+    p = subprocess.run([FFMPEG, "-hide_banner", "-nostats", "-n"] + args, capture_output=True, text=True,
                        encoding="utf-8", errors="replace")
     if check and p.returncode != 0:
         raise RuntimeError("ffmpeg 失败：%s" % p.stderr.strip()[-600:])
     return p.stderr
+
+
+def write_images(jobs):
+    """同目录的一组输出先全部占用新名字，任一失败就撤回本次创建的文件。"""
+    if not jobs:
+        return
+    with ExitStack() as rollback:
+        for out, _ in jobs:
+            try:
+                with open(out, "xb"):
+                    pass
+            except FileExistsError:
+                raise ValueError("OUTPUT_EXISTS：文件已存在，换个新路径：%s" % out) from None
+            rollback.callback(os.unlink, out)
+        with tempfile.TemporaryDirectory(dir=os.path.dirname(jobs[0][0]) or ".") as tmp:
+            for out, args in jobs:
+                staged = os.path.join(tmp, "image" + os.path.splitext(out)[1])
+                run_ff(args + [staged])
+                os.replace(staged, out)
+        rollback.pop_all()
 
 
 def size_of(path):
@@ -82,13 +103,15 @@ def tiles(img, grid, out_dir):
     w, h = size_of(img)
     os.makedirs(out_dir, exist_ok=True)
     items = []
+    jobs = []
     for r in range(rows):
         for c in range(cols):
             l, rr = w * c // cols, w * (c + 1) // cols
             t, b = h * r // rows, h * (r + 1) // rows
             out = os.path.join(out_dir, "tile_r%d_c%d.png" % (r, c))
-            run_ff(["-i", img, "-vf", "crop=%d:%d:%d:%d" % (rr - l, b - t, l, t), "-frames:v", "1", out])
+            jobs.append((out, ["-i", img, "-vf", "crop=%d:%d:%d:%d" % (rr - l, b - t, l, t), "-frames:v", "1"]))
             items.append({"path": out, "rect": [l, t, rr, b]})
+    write_images(jobs)
     return {"image": img, "size": [w, h], "grid": [cols, rows], "tiles": items}
 
 
@@ -127,7 +150,7 @@ def zoom(img, rect, scale, grid, out):
     ZW, ZH = cw * s, ch * s
     vf = "crop=%d:%d:%d:%d,scale=%d:%d:flags=neighbor,format=rgba" % (cw, ch, l, t, ZW, ZH)
     if not grid:
-        run_ff(["-i", img, "-vf", vf, "-frames:v", "1", out])
+        write_images([(out, ["-i", img, "-vf", vf, "-frames:v", "1"])])
         return {"out": out, "rect": [l, t, r, b], "scale": s, "size": [ZW, ZH]}
     g = int(grid)
     TOP, LEFT = 14, 6 * 4 * DOT  # 标注边距
@@ -153,9 +176,9 @@ def zoom(img, rect, scale, grid, out):
         with open(raw, "wb") as f:
             f.write(labels)
         chain = ",".join([vf] + lines + ["pad=%d:%d:%d:%d:color=white" % (W, H, LEFT, TOP)])
-        run_ff(["-i", img, "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (W, H), "-i", raw,
-                "-filter_complex", "[0:v]%s[z];[z][1:v]overlay=0:0:format=auto" % chain,
-                "-frames:v", "1", out])
+        args = ["-i", img, "-f", "rawvideo", "-pix_fmt", "rgba", "-s", "%dx%d" % (W, H), "-i", raw,
+                "-filter_complex", "[0:v]%s[z];[z][1:v]overlay=0:0:format=auto" % chain, "-frames:v", "1"]
+        write_images([(out, args)])
     return {"out": out, "rect": [l, t, r, b], "scale": s, "grid": g, "size": [W, H],
             "note": "标注边距：上 %dpx、左 %dpx；原图坐标 = rect 左上 + (放大图坐标 - 边距) / scale" % (TOP, LEFT)}
 
@@ -173,13 +196,13 @@ def hstack(a, b, out, rect=None, scale=1):
     pre.append("format=rgb24")
     chain = ",".join(pre)
     fc = ("[0:v]%s,pad=iw+6:ih:0:0:color=white[a];[1:v]%s[b];[a][b]hstack=inputs=2" % (chain, chain))
-    run_ff(["-i", a, "-i", b, "-filter_complex", fc, "-frames:v", "1", out])
+    write_images([(out, ["-i", a, "-i", b, "-filter_complex", fc, "-frames:v", "1"])])
     return {"out": out, "before": a, "after": b, "rect": rect and parse_rect(rect), "scale": int(scale)}
 
 
 # ---------- 像素比较 ----------
 def _masked_chain(rects):
-    boxes = ["drawbox=x=%d:y=%d:w=%d:h=%d:color=black:t=fill" % (r[0], r[1], r[2] - r[0], r[3] - r[1]) for r in rects]
+    boxes = ["drawbox=x=%d:y=%d:w=%d:h=%d:color=black:t=fill:replace=1" % (r[0], r[1], r[2] - r[0], r[3] - r[1]) for r in rects]
     return ",".join(["format=rgba"] + boxes)
 
 
@@ -195,7 +218,7 @@ def psnr_outside(a, b, rects):
     val = m.group(1)
     psnr = float("inf") if val == "inf" else float(val)
     return {"psnr": "inf" if math.isinf(psnr) else round(psnr, 3), "identical_outside": math.isinf(psnr),
-            "rects": rects}
+            "rects": rects, "comparison_scope": "8-bit RGBA conversion"}
 
 
 def diffbox(a, b):
@@ -207,9 +230,9 @@ def diffbox(a, b):
     err = run_ff(["-i", a, "-i", b, "-filter_complex", fc, "-f", "null", "-"])
     m = re.search(r"x1:(\d+) x2:(\d+) y1:(\d+) y2:(\d+)", err)
     if not m:
-        return {"changed": False, "bbox": None}
+        return {"changed": False, "bbox": None, "comparison_scope": "8-bit RGB conversion (no alpha)"}
     x1, x2, y1, y2 = [int(v) for v in m.groups()]
-    return {"changed": True, "bbox": [x1, y1, x2 + 1, y2 + 1]}
+    return {"changed": True, "bbox": [x1, y1, x2 + 1, y2 + 1], "comparison_scope": "8-bit RGB conversion (no alpha)"}
 
 
 def main():

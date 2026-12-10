@@ -24,20 +24,27 @@ function run(args) {
   var doc = getDoc(args);
   var prompt = String(opt(args, 'prompt', ''));
   var label = opt(args, 'label', '');
-  applySelection(doc, opt(args, 'selection', 'current'));
-  if (!hasSelection(doc)) fail('NO_SELECTION', '生成式填充需要选区');
-  expandSelection(doc, opt(args, 'expand_px', 0));
-  var selB = selBounds(doc);
-  var src = null;
-  if (opt(args, 'source', 'layer') != 'merged') {
-    if (args.layer_id !== undefined && args.layer_id !== null) src = findLayer(doc, args.layer_id);
-    else { try { src = doc.backgroundLayer; } catch (e) { src = doc.activeLayer; } }
-    if (src.typename != 'ArtLayer' || src.kind != LayerKind.NORMAL) fail('SOURCE_NOT_PIXEL_LAYER', '源图层不是普通像素层；可传 source:"merged"');
-  }
-  if (opt(args, 'dry_run', false)) {
-    return { dry_run: true, selection: selB, prompt: prompt, source_layer_id: src ? src.id : 'merged',
-             descriptor: { event: 'syntheticFill', serviceID: 'clio', workflowType: 'genWorkflow.in_painting',
-                           documentID: doc.id, layerID: '<修_genfill_src 的 id>' } };
+  var preview = opt(args, 'dry_run', false);
+  // 回到预检前的历史状态，保留羽化、异形或空选区。此恢复步骤尚未经 PS 实测。
+  var originalState = preview ? doc.activeHistoryState : null;
+  var selB, src = null;
+  try {
+    applySelection(doc, opt(args, 'selection', 'current'));
+    if (!hasSelection(doc)) fail('NO_SELECTION', '生成式填充需要选区');
+    expandSelection(doc, opt(args, 'expand_px', 0));
+    selB = selBounds(doc);
+    if (opt(args, 'source', 'layer') != 'merged') {
+      if (args.layer_id !== undefined && args.layer_id !== null) src = findLayer(doc, args.layer_id);
+      else { try { src = doc.backgroundLayer; } catch (e) { src = doc.activeLayer; } }
+      if (src.typename != 'ArtLayer' || src.kind != LayerKind.NORMAL) fail('SOURCE_NOT_PIXEL_LAYER', '源图层不是普通像素层；可传 source:"merged"');
+    }
+    if (preview) {
+      return { dry_run: true, selection: selB, prompt: prompt, source_layer_id: src ? src.id : 'merged',
+               descriptor: { event: 'syntheticFill', serviceID: 'clio', workflowType: 'genWorkflow.in_painting',
+                             documentID: doc.id, layerID: '<修_genfill_src 的 id>' } };
+    }
+  } finally {
+    if (preview) doc.activeHistoryState = originalState;
   }
   var work;
   if (src) { doc.activeLayer = src; work = src.duplicate(); } else work = stampVisible(doc);
