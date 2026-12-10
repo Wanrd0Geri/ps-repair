@@ -26,7 +26,7 @@ python3 -X utf8 $HOME/Documents/Codex/ps-repair/scripts/psrun.py --poll <结果�
 
 **选区参数 `selection`**：`{"rect":[l,t,r,b]}`（像素，左上原点，right/bottom 不含）｜`{"polygon":[[x,y],...]}`｜`{"channel":"通道名"}`｜`"current"`（必须已有选区）｜`"all"`｜`"none"`。不传时的含义因配方而异，见表中“默认”。
 
-**目标**：`doc_id` 缺省 = 当前文档（配方会把它设为当前文档）；`layer_id` 缺省 = 当前图层。自动化流程里**始终显式传 `doc_id` 和 `layer_id`**（像素组的 `layer_id` 是源图层，调整组的是新层插在哪层上方）。
+**目标**：`--ping` 无参数。操作文档时显式传 `doc_id`。`inspect`、`duplicate_doc`、`export_png`、`save_copy_psd` 等文档操作无需 `layer_id`。表里接受 `layer_id` 的配方，显式指定该文档的目标层（像素组取源像素层，调整组取插入位置的下层）。复制文档后，把返回的 `data.id` 作为 `doc_id` 调 `inspect`，从副本图层树中重新取层 ID。
 
 **非破坏**：
 - 像素类（内容识别、滤镜、ACR）：复制源图层 → 显式选中 RGB 复合通道 → 在副本上做 → 建蒙版只露选区（`expand_px` 外扩）→ 命名 `修_<配方>_<label>`（label 为空时 `修_<配方>`）。滤镜只在“选区外接框 + 余量”内计算，矩形外被蒙版挡住。
